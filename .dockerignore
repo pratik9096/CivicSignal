@@ -1,0 +1,12 @@
+.git
+.github
+.settings
+.classpath
+.project
+.idea
+.vscode
+target
+uploads
+.env
+.env.*
+*.log

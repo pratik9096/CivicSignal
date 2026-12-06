@@ -1,0 +1,11 @@
+target/
+uploads/
+.env
+.env.*
+!.env.example
+.idea/
+.vscode/
+.settings/
+.classpath
+.project
+*.log

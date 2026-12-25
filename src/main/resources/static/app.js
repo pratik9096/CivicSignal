@@ -44,12 +44,12 @@ $('#useReportLocation').onclick=()=>{
 const photo=$('#imageFile'),preview=$('#photoPreview');
 photo.onchange=()=>{const f=photo.files[0];if(!f){preview.classList.add('hidden');return}preview.src=URL.createObjectURL(f);preview.classList.remove('hidden')};
 $('#reportForm').onsubmit=async e=>{
- e.preventDefault();const body=Object.fromEntries(new FormData(e.target));body.sendToPmc=e.submitter?.value==='pmc';
- if(body.sendToPmc && !confirm('Publish this report and share your account email, description, photo and location with PMC CARE?'))return;
+ e.preventDefault();const body=Object.fromEntries(new FormData(e.target));const draft=e.submitter?.value==='pmc';body.sendToPmc=false;
+ 
  if(!body.latitude)delete body.latitude;if(!body.longitude)delete body.longitude;
  const file=photo.files[0];if(file){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/uploads',{method:'POST',body:fd});if(!up.ok){alert('Photo upload failed. Use an image up to 5 MB.');return}body.imageUrl=(await up.json()).url}else body.imageUrl=null;
  const response=await fetch('/api/issues',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
- if(response.ok){const issue=await response.json();$('#reportModal').close();e.target.reset();preview.classList.add('hidden');if(reportPin){reportMap.removeLayer(reportPin);reportPin=null}$('#reportLocationStatus').textContent='Click the map to place a pin, or use GPS.';if(body.sendToPmc)alert(issue.pmcSubmittedAt?'Issue posted and emailed to PMC CARE. This does not confirm an official PMC ticket.':'Issue posted to CivicSignal, but the PMC email could not be sent. Open the issue details to retry.');load()}else alert('Could not publish report');
+ if(response.ok){const issue=await response.json();$('#reportModal').close();e.target.reset();preview.classList.add('hidden');if(reportPin){reportMap.removeLayer(reportPin);reportPin=null}$('#reportLocationStatus').textContent='Click the map to place a pin, or use GPS.';if(draft){location.href='/issue.html?id='+issue.id+'#pmc';return}load()}else alert('Could not publish report');
 };
 $('#filter').onchange=load;$('#search').oninput=load;load();
 

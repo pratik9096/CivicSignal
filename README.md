@@ -1,21 +1,126 @@
-# CivicSignal | Pune
+# CivicSignal
 
-[Community feed](https://civicsignal-pune.onrender.com/) · [Sign up](https://civicsignal-pune.onrender.com/signup.html) · [Issue map](https://civicsignal-pune.onrender.com/map.html)
+**A community reporting platform for Pune.** Residents can publish a street-level problem with a photo and map pin, then follow its status from their profile. Administrators review reports and update their status.
 
-Residents can publish a report with a photo and optional coordinates, track their own reports and prepare an email to PMC CARE. CivicSignal is independent of PMC. A published report or an email draft is not a municipal ticket.
+[Open CivicSignal](https://civicsignal-pune.onrender.com/) · [Explore the map](https://civicsignal-pune.onrender.com/map.html) · [Swagger UI](https://civicsignal-pune.onrender.com/swagger-ui/index.html) · [OpenAPI JSON](https://civicsignal-pune.onrender.com/v3/api-docs)
 
-## Accounts and roles
+![CivicSignal community feed with report photos and status filters](docs/screenshots/feed.jpg)
 
-Neon Auth checks the signup code. The server binds the verification to the browser session and email for ten minutes. Spring Security handles password login with BCrypt, session cookies and CSRF tokens. The verified address configured in CIVIC_OWNER_EMAIL gets the administrator role at registration. Other accounts are residents. Administrators can edit reports, update statuses and remove reports.
+## How a report moves through CivicSignal
 
-## Running the branch
+1. **Browse** the public feed by keyword or status. The map displays reports that include coordinates.
+2. **Verify** your email with a six-digit Neon Auth code, then create a password and sign in.
+3. **Report** an issue with a category, description and location. A photo and GPS pin are optional. Published coordinates and photos are public.
+4. **Track** your submissions under My reports. Administrators can mark reports as under review, in progress, resolved or rejected.
+5. **Contact PMC** if needed. The website prepares a draft for you to review and send in your email app. CivicSignal is independent of Pune Municipal Corporation. A report or email does not create a municipal ticket.
 
-Use Java 17, Maven and PostgreSQL. Set DB_URL to the PostgreSQL JDBC URL with TLS, DB_USER and DB_PASSWORD to the database credentials, NEON_AUTH_URL to the Neon Auth base URL and PUBLIC_URL to the application origin registered in Neon Auth. Set CIVIC_OWNER_EMAIL before registering the administrator. Run `mvn spring-boot:run`. The original MySQL compose file is for the older version.
+## Architecture
 
-Photos are stored in PostgreSQL as bytea in civic_images, capped at 5 MB each and 25 MB per account. Uploads count toward the cap even if a report is abandoned. Profile photos are private. Published issue images and map pins are public. The six previous sample rows remain in the database and are excluded from the feed.
+```mermaid
+flowchart TD
+    UI["Browser · HTML, Tailwind CSS and JavaScript"] -->|HTTPS| Security
+    UI -->|Map tiles via Leaflet| OSM["OpenStreetMap"]
+    subgraph Render["Render · Java 17 and Spring Boot"]
+        Security["Spring Security · session, roles and CSRF"] --> API["REST controllers"]
+        API --> Accounts["Account and verification services"]
+        API --> Reports["Issue service"]
+        API --> Uploads["Photo uploads"]
+        API -.-> Docs["springdoc · OpenAPI and Swagger UI"]
+    end
+    Accounts -->|Email OTP| Auth["Neon Auth"]
+    Accounts -->|JPA| DB[("Neon PostgreSQL")]
+    Reports -->|JPA| DB
+    Uploads -->|JDBC · bytea| DB
+```
 
-## Release checks
+Spring Security authenticates passwords with BCrypt. Neon Auth verifies email ownership during signup. The verification is tied to the email and browser session and must be used within ten minutes.
 
-Check that signed-out visitors can browse but cannot submit, upload or open personal reports. Verify a new email in one browser, register, sign in, post a genuine issue and check My reports. Confirm a second account cannot edit it. Review status changes from the owner account. Test drafts without sending a test complaint to PMC.
+| Data | Storage and access |
+| --- | --- |
+| Accounts | `app_users` stores password hashes and roles. The verified owner address receives the admin role at registration. |
+| Reports | `issues` stores the current status, optional coordinates and a photo URL. Public responses omit the reporter email. |
+| Photos | `civic_images` stores image bytes. Owners can view their uploads. Photos attached to published reports become public. |
 
-The existing Render service pins an earlier main commit and applies the changed source files at build time. Before merging into main, replace that build step with a normal Maven build from the checked-out source and retire CIVIC_DEMO_FILES.
+## Screenshots
+
+| Issue map | Email verification |
+| --- | --- |
+| [![Pune report marker on OpenStreetMap](docs/screenshots/map.jpg)](docs/screenshots/map.jpg) | [![Account creation with email verification](docs/screenshots/signup.jpg)](docs/screenshots/signup.jpg) |
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+## API guide
+
+[Swagger UI](https://civicsignal-pune.onrender.com/swagger-ui/index.html) documents all 18 operations. Interactive requests are limited to GET on the public site. Use a local database for write tests.
+
+![CivicSignal API documentation grouped by feature](docs/screenshots/api.jpg)
+
+| Task | Endpoint | Access |
+| --- | --- | --- |
+| Browse by status | `GET /api/issues?status=REPORTED` | Public |
+| Get report details | `GET /api/issues/{id}` | Public |
+| Check current account | `GET /api/auth/me` | Signed in |
+| View personal reports | `GET /api/issues/mine` | Signed in |
+| Upload a photo | `POST /api/uploads` | Signed in |
+| Publish an issue | `POST /api/issues` | Signed in |
+| Edit or remove a report | `PUT` or `DELETE /api/issues/{id}` | Admin |
+
+### Try a public request
+
+```bash
+curl --fail --silent --show-error 'https://civicsignal-pune.onrender.com/api/issues?status=REPORTED'
+```
+
+### Test a write locally
+
+Use a client that retains cookies, such as Postman. Request `GET /api/auth/csrf` and copy the response's `token` into the `X-CSRF-TOKEN` header for writes. Keep the same session cookie. Log in with `POST /api/auth/login` using your email and password, then refresh the token. To upload an image, use multipart field `file` and copy the returned `url` into `imageUrl`.
+
+Example JSON for `POST /api/issues` against a local test database
+
+```json
+{
+  "title": "Loose paving slab by a crossing",
+  "description": "One slab lifts when stepped on. Please inspect the pedestrian crossing.",
+  "category": "Public spaces",
+  "location": "Test crossing, Pune",
+  "reporterName": "Local tester",
+  "sendToPmc": false
+}
+```
+
+## Run locally
+
+Use Java 17, Maven 3.8+ and a separate PostgreSQL database. Configure Neon Auth for your development origin. The older MySQL Compose configuration does not support the PostgreSQL photo table.
+
+```bash
+git clone --branch production-neon https://github.com/pratik9096/CivicSignal.git
+cd CivicSignal
+```
+
+Set these variables in your shell or IDE. Keep real credentials out of source control.
+
+| Variable | Value |
+| --- | --- |
+| `DB_URL` | PostgreSQL JDBC URL, such as `jdbc:postgresql://localhost:5432/civicsignal`. Use TLS with Neon. |
+| `DB_USER`, `DB_PASSWORD` | Database credentials with permission to initialize tables |
+| `NEON_AUTH_URL` | Branch-specific Neon Auth base URL ending in `/auth` |
+| `PUBLIC_URL` | Trusted application origin, e.g. `http://localhost:8080` |
+| `CIVIC_OWNER_EMAIL` | Optional administrator email. Configure before registration. |
+
+```bash
+mvn spring-boot:run
+```
+
+Open [the local app](http://localhost:8080/) or [local Swagger UI](http://localhost:8080/swagger-ui/index.html). Server-side email delivery requires separate SMTP configuration. Leave it disabled when testing.
+
+## Verification checklist
+
+- Check that a signed-out visit to `/api/issues/mine` returns HTTP 401 and that **Report an issue** leads to login.
+- On a development database, verify a signup code in the same browser that requested it. Sign in and create a report with a photo.
+- Confirm that the report appears on the feed and in the author's profile. Check that a second resident cannot edit it.
+- Change the status as an administrator and verify that the update appears in the resident's profile.
+
+## Operating notes
+
+- Images support JPEG, PNG, GIF and WebP. The limits are 5 MB per upload and 25 MB per account. Unattached uploads count toward the quota.
+- The live Render build currently pins an earlier commit and applies source overrides. Switch the build to the checked-out branch and remove the pin and overrides before merging into `main`.

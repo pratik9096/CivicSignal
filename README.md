@@ -1,56 +1,126 @@
 # CivicSignal
 
-A full-stack community issue reporting app built with Java 17, Spring Boot, Spring Security, Spring Data JPA, MySQL, HTML, Tailwind CSS, and JavaScript.
+**A community reporting platform for Pune.** Residents can publish a street-level problem with a photo and map pin, then follow its status from their profile. Administrators review reports and update their status.
 
-## Screens
-- Public issue feed and report form: `/`
-- Sign up: `/signup.html`
-- Login: `/login.html`
-- User profile and own reports: `/profile.html`
-- Issue details: `/issue.html?id=1`
-- Admin dashboard: `/admin.html`
+[Open CivicSignal](https://civicsignal-pune.onrender.com/) · [Explore the map](https://civicsignal-pune.onrender.com/map.html) · [Swagger UI](https://civicsignal-pune.onrender.com/swagger-ui/index.html) · [OpenAPI JSON](https://civicsignal-pune.onrender.com/v3/api-docs)
 
-## Run
-Requirements: Java 17+, Maven 3.8+, and Docker Desktop.
+![CivicSignal community feed with report photos and status filters](docs/screenshots/feed.jpg)
 
-1. In the project directory, start MySQL: `docker compose up -d` (the container uses host port 3307 to avoid conflicts with a local MySQL Server)
-2. Start Spring Boot: `mvn spring-boot:run`
-3. Open http://localhost:8080
+## How a report moves through CivicSignal
 
-Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in your environment to seed an administrator account. No administrator is created when these variables are blank. Database settings use `DB_URL`, `DB_USER`, and `DB_PASSWORD` environment variables.
+1. **Browse** the public feed by keyword or status. The map displays reports that include coordinates.
+2. **Verify** your email with a six-digit Neon Auth code, then create a password and sign in.
+3. **Report** an issue with a category, description and location. A photo and GPS pin are optional. Published coordinates and photos are public.
+4. **Track** your submissions under My reports. Administrators can mark reports as under review, in progress, resolved or rejected.
+5. **Contact PMC** if needed. The website prepares a draft for you to review and send in your email app. CivicSignal is independent of Pune Municipal Corporation. A report or email does not create a municipal ticket.
 
-User accounts persist in MySQL and passwords use BCrypt. Admin-only edit/delete is enforced by Spring Security. The public feed and issue submission remain available to everyone. Logged-in reports are connected to the submitter's profile. Tailwind CSS loads from its CDN.
+## Architecture
 
-Photo upload accepts JPG, PNG, WEBP, and GIF images up to 5 MB. Uploaded images are stored in the local `uploads/` folder. The six seeded Pune issues use illustrative Unsplash stock images; they are sample records, not verified live complaints.
+```mermaid
+flowchart TD
+    UI["Browser · HTML, Tailwind CSS and JavaScript"] -->|HTTPS| Security
+    UI -->|Map tiles via Leaflet| OSM["OpenStreetMap"]
+    subgraph Render["Render · Java 17 and Spring Boot"]
+        Security["Spring Security · session, roles and CSRF"] --> API["REST controllers"]
+        API --> Accounts["Account and verification services"]
+        API --> Reports["Issue service"]
+        API --> Uploads["Photo uploads"]
+        API -.-> Docs["springdoc · OpenAPI and Swagger UI"]
+    end
+    Accounts -->|Email OTP| Auth["Neon Auth"]
+    Accounts -->|JPA| DB[("Neon PostgreSQL")]
+    Reports -->|JPA| DB
+    Uploads -->|JDBC · bytea| DB
+```
 
-Users can add a profile photo from the profile page. It is displayed as an account avatar and is not an official identity document or verification badge.
-## Email verification with Brevo
-- Sign-up asks for a mobile number as contact information and verifies the email address with a six-digit OTP. Phone/SMS OTP is not enabled.
-- After a signed-in, email-verified user submits an issue, CivicSignal emails a submission confirmation to the verified account address. Guest reports do not have an account email to notify.
-- In Brevo, verify an email sender you control, then create an SMTP key. The SMTP login is shown in Brevo SMTP settings; the SMTP key is only revealed when generated.
-- In Eclipse: right-click the CivicSignal project → **Run As → Run Configurations…** → select the Spring Boot launch → **Environment** → add these variables, then Apply and Run:
-  - `BREVO_SMTP_LOGIN` = your Brevo SMTP login
-  - `BREVO_SMTP_KEY` = your generated SMTP key
-  - `BREVO_FROM_EMAIL` = the exact verified sender email address
-  - Optional: `BREVO_SMTP_HOST` = `smtp-relay.brevo.com`; `BREVO_SMTP_PORT` = `587`
-- Never paste the SMTP key into Java, `application.properties`, README, or source control. If the key was accidentally exposed, revoke it in Brevo and generate another.
-- If these variables are missing, the app runs, but signup email sending reports that the SMTP sender is not configured.
+Spring Security authenticates passwords with BCrypt. Neon Auth verifies email ownership during signup. The verification is tied to the email and browser session and must be used within ten minutes.
 
-## Live location map
-- `/map.html` plots reports that have latitude/longitude coordinates on an OpenStreetMap-backed Leaflet map.
-- Reporters can attach their current device location to a post after allowing browser location access. The location is shared with that public report; using the map’s “Use my location” button only centers the browser map and does not save it.
-- The report form includes a mini map: click anywhere to place or move a pin, or use GPS to center and pin your current position. Coordinates save with the report.
-- Existing demo posts receive approximate Pune coordinates for demonstration. New posts without GPS coordinates do not get guessed locations.
-- The map uses OpenStreetMap tiles with attribution. Its community tile service is best-effort and subject to the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/); use a hosted tile provider for production scale.
+| Data | Storage and access |
+| --- | --- |
+| Accounts | `app_users` stores password hashes and roles. The verified owner address receives the admin role at registration. |
+| Reports | `issues` stores the current status, optional coordinates and a photo URL. Public responses omit the reporter email. |
+| Photos | `civic_images` stores image bytes. Owners can view their uploads. Photos attached to published reports become public. |
 
-## API
-- `POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/logout`
-- `GET /api/auth/me`, `PUT /api/users/me`
-- `GET /api/issues`, `GET /api/issues/{id}`, `GET /api/issues/mine`
-- `POST /api/issues` (public)
-- `PUT /api/issues/{id}`, `DELETE /api/issues/{id}` (admin only)
+## Screenshots
 
-## Sending a report to PMC CARE
-- Users can choose **Post to CivicSignal** to keep a report on CivicSignal, or **Post & email PMC CARE** to send the report directly to `feedback@punecorporation.org` using the configured Brevo sender. This address is listed in PMC CARE's published grievance information.
-- A signed-in reporter can also email their existing CivicSignal report to PMC CARE from its issue details page. Sending is recorded as `pmcSubmittedAt` only after the email succeeds; this is an email delivery timestamp, not a PMC complaint ticket or acknowledgment.
-- `PMC_REPORTS_EMAIL` can override the default PMC recipient. The report details, reporter name, signed-in account email (if any), location, coordinates, and photo URL may be included in the email.
+| Issue map | Email verification |
+| --- | --- |
+| [![Pune report marker on OpenStreetMap](docs/screenshots/map.jpg)](docs/screenshots/map.jpg) | [![Account creation with email verification](docs/screenshots/signup.jpg)](docs/screenshots/signup.jpg) |
+
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+
+## API guide
+
+[Swagger UI](https://civicsignal-pune.onrender.com/swagger-ui/index.html) documents all 18 operations. Interactive requests are limited to GET on the public site. Use a local database for write tests.
+
+![CivicSignal API documentation grouped by feature](docs/screenshots/api.jpg)
+
+| Task | Endpoint | Access |
+| --- | --- | --- |
+| Browse by status | `GET /api/issues?status=REPORTED` | Public |
+| Get report details | `GET /api/issues/{id}` | Public |
+| Check current account | `GET /api/auth/me` | Signed in |
+| View personal reports | `GET /api/issues/mine` | Signed in |
+| Upload a photo | `POST /api/uploads` | Signed in |
+| Publish an issue | `POST /api/issues` | Signed in |
+| Edit or remove a report | `PUT` or `DELETE /api/issues/{id}` | Admin |
+
+### Try a public request
+
+```bash
+curl --fail --silent --show-error 'https://civicsignal-pune.onrender.com/api/issues?status=REPORTED'
+```
+
+### Test a write locally
+
+Use a client that retains cookies, such as Postman. Request `GET /api/auth/csrf` and copy the response's `token` into the `X-CSRF-TOKEN` header for writes. Keep the same session cookie. Log in with `POST /api/auth/login` using your email and password, then refresh the token. To upload an image, use multipart field `file` and copy the returned `url` into `imageUrl`.
+
+Example JSON for `POST /api/issues` against a local test database
+
+```json
+{
+  "title": "Loose paving slab by a crossing",
+  "description": "One slab lifts when stepped on. Please inspect the pedestrian crossing.",
+  "category": "Public spaces",
+  "location": "Test crossing, Pune",
+  "reporterName": "Local tester",
+  "sendToPmc": false
+}
+```
+
+## Run locally
+
+Use Java 17, Maven 3.8+ and a separate PostgreSQL database. Configure Neon Auth for your development origin. The older MySQL Compose configuration does not support the PostgreSQL photo table.
+
+```bash
+git clone --branch production-neon https://github.com/pratik9096/CivicSignal.git
+cd CivicSignal
+```
+
+Set these variables in your shell or IDE. Keep real credentials out of source control.
+
+| Variable | Value |
+| --- | --- |
+| `DB_URL` | PostgreSQL JDBC URL, such as `jdbc:postgresql://localhost:5432/civicsignal`. Use TLS with Neon. |
+| `DB_USER`, `DB_PASSWORD` | Database credentials with permission to initialize tables |
+| `NEON_AUTH_URL` | Branch-specific Neon Auth base URL ending in `/auth` |
+| `PUBLIC_URL` | Trusted application origin, e.g. `http://localhost:8080` |
+| `CIVIC_OWNER_EMAIL` | Optional administrator email. Configure before registration. |
+
+```bash
+mvn spring-boot:run
+```
+
+Open [the local app](http://localhost:8080/) or [local Swagger UI](http://localhost:8080/swagger-ui/index.html). Server-side email delivery requires separate SMTP configuration. Leave it disabled when testing.
+
+## Verification checklist
+
+- Check that a signed-out visit to `/api/issues/mine` returns HTTP 401 and that **Report an issue** leads to login.
+- On a development database, verify a signup code in the same browser that requested it. Sign in and create a report with a photo.
+- Confirm that the report appears on the feed and in the author's profile. Check that a second resident cannot edit it.
+- Change the status as an administrator and verify that the update appears in the resident's profile.
+
+## Operating notes
+
+- Images support JPEG, PNG, GIF and WebP. The limits are 5 MB per upload and 25 MB per account. Unattached uploads count toward the quota.
+- The live Render build currently pins an earlier commit and applies source overrides. Switch the build to the checked-out branch and remove the pin and overrides before merging into `main`.

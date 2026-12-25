@@ -14,12 +14,12 @@ import org.springframework.security.web.context.SecurityContextRepository;
 @Configuration
 public class SecurityConfig {
     @Bean SecurityFilterChain security(HttpSecurity h)throws Exception {
-        return h.csrf(c->c.disable()).authorizeHttpRequests(a->a
+        return h.exceptionHandling(e->e.authenticationEntryPoint((req,res,x)->res.sendError(401))).authorizeHttpRequests(a->a
             .requestMatchers("/","/*.html","/*.js","/api/auth/**").permitAll()
             .requestMatchers("/api/issues/mine").authenticated()
             .requestMatchers(HttpMethod.POST,"/api/issues/*/send-to-pmc").authenticated()
             .requestMatchers(HttpMethod.GET,"/api/issues/**").permitAll()
-            .requestMatchers(HttpMethod.POST,"/api/issues").permitAll()
+            .requestMatchers(HttpMethod.POST,"/api/issues","/api/uploads").authenticated()
             .requestMatchers("/api/users/me").authenticated()
             .requestMatchers(HttpMethod.PUT,"/api/issues/**").hasRole("ADMIN")
             .requestMatchers(HttpMethod.DELETE,"/api/issues/**").hasRole("ADMIN")

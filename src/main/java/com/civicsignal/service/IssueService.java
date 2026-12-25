@@ -19,6 +19,7 @@ import java.util.List;
 @Service
 public class IssueService {
     private static final Logger log = LoggerFactory.getLogger(IssueService.class);
+    @org.springframework.beans.factory.annotation.Autowired private org.springframework.jdbc.core.JdbcTemplate db;
     private final IssueRepository repo;
     private final AppUserRepository users;
     private final JavaMailSender mail;
@@ -45,6 +46,9 @@ public class IssueService {
         issue.setDescription(r.description().trim());
         issue.setCategory(r.category());
         issue.setLocation(r.location().trim());
+        if (r.imageUrl()!=null && (!r.imageUrl().matches("/uploads/[0-9a-f-]{36}") ||
+            !Boolean.TRUE.equals(db.queryForObject("select exists(select 1 from civic_images where id=? and owner_email=?)",Boolean.class,r.imageUrl().substring(9),email))))
+            throw new IllegalArgumentException("Choose a photo you uploaded.");
         issue.setImageUrl(r.imageUrl());
         issue.setReporterName(r.reporterName().trim());
         issue.setReporterEmail(email);
@@ -95,7 +99,7 @@ public class IssueService {
                 body.append("Map location: https://www.google.com/maps/search/?api=1&query=")
                         .append(issue.getLatitude()).append(',').append(issue.getLongitude()).append('\n');
             }
-            if (issue.getImageUrl() != null && !issue.getImageUrl().isBlank()) body.append("Issue photo: ").append(issue.getImageUrl()).append('\n');
+            if (issue.getImageUrl() != null && !issue.getImageUrl().isBlank()) body.append("Issue photo: https://civicsignal-pune.onrender.com").append(issue.getImageUrl()).append('\n');
             body.append("\nCivicSignal report ID: ").append(issue.getId())
                     .append("\nPlease note: this email is a resident-submitted report and does not itself create a PMC ticket or reference number.");
             message.setText(body.toString());
@@ -132,7 +136,7 @@ public class IssueService {
     }
 
     public List<Issue> mine(String email) { return repo.findByReporterEmailIgnoreCaseOrderByCreatedAtDesc(email); }
-    @Transactional public Issue update(Long id, IssueUpdateRequest r) { Issue i=get(id); i.setTitle(r.title().trim()); i.setDescription(r.description().trim()); i.setCategory(r.category()); i.setLocation(r.location().trim()); i.setImageUrl(r.imageUrl()); i.setStatus(r.status()); return i; }
+    @Transactional public Issue update(Long id, IssueUpdateRequest r) { Issue i=get(id); i.setTitle(r.title().trim()); i.setDescription(r.description().trim()); i.setCategory(r.category()); i.setLocation(r.location().trim());  i.setStatus(r.status()); return i; }
     public void delete(Long id) { repo.delete(get(id)); }
     public static class IssueNotFoundException extends RuntimeException { public IssueNotFoundException(Long id) { super("Issue " + id + " was not found"); } }
 }

@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import java.time.Instant;
 
+@org.hibernate.annotations.SQLRestriction("reporter_email is not null or id not between 1 and 6 or image_url is null or image_url not like '/uploads/cd4bd340-2fea-42a9-86d6-af09770ae00%'")
 @Entity @Table(name="issues")
 public class Issue {
  @Id @GeneratedValue(strategy=GenerationType.IDENTITY) private Long id;

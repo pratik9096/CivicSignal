@@ -20,6 +20,9 @@ public class AuthController {
     private final AuthenticationManager manager; private final SecurityContextRepository contexts;
     private final SignupEmailOtpService emailOtps;
     public AuthController(AccountService a,AppUserRepository u,AuthenticationManager m,SecurityContextRepository c,SignupEmailOtpService emailOtps){accounts=a;users=u;manager=m;contexts=c;this.emailOtps=emailOtps;}
+    @GetMapping("/csrf") public Map<String,String> csrf(org.springframework.security.web.csrf.CsrfToken token){
+        return Map.of("token",token.getToken());
+    }
     @PostMapping("/send-signup-otp") public ResponseEntity<Map<String,String>> sendSignupOtp(@Valid @RequestBody EmailOtpRequest r){emailOtps.send(r.email());return ResponseEntity.ok(Map.of("message","Verification code sent. Check your inbox."));}
     @PostMapping("/verify-signup-otp") public ResponseEntity<Map<String,String>> verifySignupOtp(@Valid @RequestBody EmailOtpVerifyRequest r){emailOtps.verify(r.email(),r.code());return ResponseEntity.ok(Map.of("message","Email verified."));}
     @PostMapping("/register") @ResponseStatus(HttpStatus.CREATED)
@@ -27,6 +30,7 @@ public class AuthController {
     @PostMapping("/login")
     public Map<String,Object> login(@Valid @RequestBody LoginRequest r,HttpServletRequest req,HttpServletResponse res){
         Authentication auth=manager.authenticate(new UsernamePasswordAuthenticationToken(r.email().trim().toLowerCase(),r.password()));
+        if(req.getSession(false)!=null)req.changeSessionId();
         SecurityContext ctx=SecurityContextHolder.createEmptyContext();ctx.setAuthentication(auth);SecurityContextHolder.setContext(ctx);contexts.saveContext(ctx,req,res);
         return view(accounts.byEmail(auth.getName()));
     }

@@ -2,14 +2,7 @@ const $=s=>document.querySelector(s);
 const statuses={REPORTED:['Reported','bg-blue-50 text-blue-700'],UNDER_REVIEW:['Under review','bg-amber-50 text-amber-700'],IN_PROGRESS:['In progress','bg-violet-50 text-violet-700'],RESOLVED:['Resolved','bg-emerald-50 text-emerald-700'],REJECTED:['Rejected','bg-rose-50 text-rose-700']};
 function esc(v=''){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
-function showWelcomeIntro(){
- const intro=$('#welcomeIntro');if(!intro)return;
- try{if(sessionStorage.getItem('civicSignalIntroSeen')){intro.remove();return}sessionStorage.setItem('civicSignalIntroSeen','1')}catch{}
- document.body.classList.add('overflow-hidden');let timer;
- const close=()=>{clearTimeout(timer);intro.classList.add('intro-hidden');document.body.classList.remove('overflow-hidden');window.setTimeout(()=>intro.remove(),520);document.removeEventListener('keydown',onKey)};
- const onKey=e=>{if(e.key==='Escape')close()};$('#skipIntro').onclick=close;document.addEventListener('keydown',onKey);timer=window.setTimeout(close,window.matchMedia('(prefers-reduced-motion: reduce)').matches?1600:4200);
-}
-showWelcomeIntro();
+
 
 async function load(){
  const response=await fetch('/api/issues'+($('#filter').value?'?status='+$('#filter').value:''));
@@ -36,7 +29,11 @@ function initReportMap(){
  window.setTimeout(()=>reportMap.invalidateSize(),120);return true;
 }
 
-$('#reportBtn').onclick=()=>{$('#reportModal').showModal();initReportMap()};
+$('#reportBtn').onclick=async()=>{
+ const me=await fetch('/api/auth/me');
+ if(!me.ok){location.href='/login.html?report=1';return}
+ document.querySelector('[name=reporterName]').value=(await me.json()).name;
+ $('#reportModal').showModal();initReportMap()};
 document.querySelectorAll('.close').forEach(b=>b.onclick=()=>$('#reportModal').close());
 $('#useReportLocation').onclick=()=>{
  if(!navigator.geolocation){$('#reportLocationStatus').textContent='Location is not available in this browser.';return}
@@ -48,9 +45,12 @@ const photo=$('#imageFile'),preview=$('#photoPreview');
 photo.onchange=()=>{const f=photo.files[0];if(!f){preview.classList.add('hidden');return}preview.src=URL.createObjectURL(f);preview.classList.remove('hidden')};
 $('#reportForm').onsubmit=async e=>{
  e.preventDefault();const body=Object.fromEntries(new FormData(e.target));body.sendToPmc=e.submitter?.value==='pmc';
+ if(body.sendToPmc && !confirm('Publish this report and share your account email, description, photo and location with PMC CARE?'))return;
  if(!body.latitude)delete body.latitude;if(!body.longitude)delete body.longitude;
  const file=photo.files[0];if(file){const fd=new FormData();fd.append('file',file);const up=await fetch('/api/uploads',{method:'POST',body:fd});if(!up.ok){alert('Photo upload failed. Use an image up to 5 MB.');return}body.imageUrl=(await up.json()).url}else body.imageUrl=null;
  const response=await fetch('/api/issues',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
  if(response.ok){const issue=await response.json();$('#reportModal').close();e.target.reset();preview.classList.add('hidden');if(reportPin){reportMap.removeLayer(reportPin);reportPin=null}$('#reportLocationStatus').textContent='Click the map to place a pin, or use GPS.';if(body.sendToPmc)alert(issue.pmcSubmittedAt?'Issue posted and emailed to PMC CARE. This does not confirm an official PMC ticket.':'Issue posted to CivicSignal, but the PMC email could not be sent. Open the issue details to retry.');load()}else alert('Could not publish report');
 };
 $('#filter').onchange=load;$('#search').oninput=load;load();
+
+if(location.hash==='#report'){history.replaceState(null,'','/');$('#reportBtn').click()}
